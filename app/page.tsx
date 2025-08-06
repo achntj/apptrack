@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Trash2, Download, Plus, ExternalLink, Building2, Edit2, Save, X } from 'lucide-react';
-import type { Company } from '@/lib/database';
+import { companyStorage, type Company } from '@/lib/company-storage'; 
 
 export default function LinkedInTracker() {
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -24,102 +24,104 @@ export default function LinkedInTracker() {
     got_reply: false
   });
 
-  const [editingCompany, setEditingCompany] = useState<number | null>(null);
+  const [editingCompany, setEditingCompany] = useState<string | null>(null); 
   const [editData, setEditData] = useState<Partial<Company>>({});
 
   useEffect(() => {
-    fetchCompanies();
+    
+    const loadedCompanies = companyStorage.getAllCompanies();
+    setCompanies(loadedCompanies);
+    setIsLoading(false);
   }, []);
 
-  const fetchCompanies = async () => {
-    try {
-      const response = await fetch('/api/companies');
-      const data = await response.json();
-      setCompanies(data);
-    } catch (error) {
-      console.error('Failed to fetch companies:', error);
-    } finally {
-      setIsLoading(false);
-    }
+  const refreshCompanies = () => {
+    setCompanies(companyStorage.getAllCompanies());
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      const response = await fetch('/api/companies', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
-      });
-      
-      if (response.ok) {
-        setFormData({
-          company_name: '',
-          linkedin_url: '',
-          yc_url: '',
-          message: '',
-          status_done: false,
-          got_reply: false
-        });
-        setShowForm(false);
-        fetchCompanies();
-      }
-    } catch (error) {
-      console.error('Failed to add company:', error);
-    }
+    const newCompany = companyStorage.addCompany(formData);
+    setFormData({
+      company_name: '',
+      linkedin_url: '',
+      yc_url: '',
+      message: '',
+      status_done: false,
+      got_reply: false
+    });
+    setShowForm(false);
+    refreshCompanies();
   };
 
-  const updateCompany = async (id: number, updates: Partial<Company>) => {
-    try {
-      const response = await fetch(`/api/companies/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates)
-      });
-      
-      if (response.ok) {
-        fetchCompanies();
-      }
-    } catch (error) {
-      console.error('Failed to update company:', error);
-    }
+  const updateCompanyStatus = (id: string, updates: Partial<Company>) => {
+    companyStorage.updateCompany(id, updates);
+    refreshCompanies();
   };
 
-  const deleteCompany = async (id: number) => {
+  const deleteCompany = (id: string) => {
     if (!confirm('Are you sure you want to delete this company?')) return;
     
-    try {
-      const response = await fetch(`/api/companies/${id}`, {
-        method: 'DELETE'
-      });
-      
-      if (response.ok) {
-        fetchCompanies();
-      }
-    } catch (error) {
-      console.error('Failed to delete company:', error);
-    }
+    companyStorage.deleteCompany(id);
+    refreshCompanies();
   };
 
-  const exportData = async (format: 'json' | 'csv') => {
-    try {
-      const response = await fetch(`/api/export?format=${format}`);
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
+  const exportData = (format: 'json' | 'csv') => {
+    const companiesToExport = companyStorage.getAllCompanies();
+    
+    if (format === 'csv') {
+      const headers = ['Company Name', 'LinkedIn URL', 'YC URL', 'Message', 'Status Done', 'Got Reply', 'Created At'];
+      const csvRows = [
+        headers.join(','),
+        ...companiesToExport.map(c => [
+          `"${c.company_name}"`,
+          `"${c.linkedin_url || ''}"`,
+          `"${c.yc_url || ''}"`,
+          `"${(c.message || '').replace(/"/g, '""')}"`,
+          c.status_done ? 'Yes' : 'No',
+          c.got_reply ? 'Yes' : 'No',
+          c.created_at || ''
+        ].join(','))
+      ];
+      
+      const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `companies-export.${format}`;
+      a.download = `companies-export.csv`;
       document.body.appendChild(a);
       a.click();
-      window.URL.revokeObjectURL(url);
+      URL.revokeObjectURL(url);
       document.body.removeChild(a);
-    } catch (error) {
-      console.error('Failed to export data:', error);
+    } else { 
+      const llmFriendlyData = {
+        export_date: new Date().toISOString(),
+        total_companies: companiesToExport.length,
+        stats: companyStorage.getStats(),
+        companies: companiesToExport.map(c => ({
+          company_name: c.company_name,
+          linkedin_url: c.linkedin_url,
+          yc_url: c.yc_url,
+          message: c.message,
+          status_done: c.status_done,
+          got_reply: c.got_reply,
+          created_at: c.created_at
+        }))
+      };
+      
+      const blob = new Blob([JSON.stringify(llmFriendlyData, null, 2)], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `companies-export.json`;
+      document.body.appendChild(a);
+      a.click();
+      URL.revokeObjectURL(url);
+      document.body.removeChild(a);
     }
   };
 
   const startEditing = (company: Company) => {
-    setEditingCompany(company.id!);
+    setEditingCompany(company.id);
     setEditData({
       company_name: company.company_name,
       linkedin_url: company.linkedin_url || '',
@@ -133,31 +135,16 @@ export default function LinkedInTracker() {
     setEditData({});
   };
 
-  const saveEditing = async () => {
+  const saveEditing = () => {
     if (!editingCompany) return;
     
-    try {
-      const response = await fetch(`/api/companies/${editingCompany}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editData)
-      });
-      
-      if (response.ok) {
-        setEditingCompany(null);
-        setEditData({});
-        fetchCompanies();
-      }
-    } catch (error) {
-      console.error('Failed to update company:', error);
-    }
+    companyStorage.updateCompany(editingCompany, editData);
+    setEditingCompany(null);
+    setEditData({});
+    refreshCompanies();
   };
 
-  const stats = {
-    total: companies.length,
-    done: companies.filter(c => c.status_done).length,
-    replied: companies.filter(c => c.got_reply).length
-  };
+  const stats = companyStorage.getStats(); 
 
   if (isLoading) {
     return (
@@ -253,7 +240,7 @@ export default function LinkedInTracker() {
                       type="url"
                       value={formData.yc_url}
                       onChange={(e) => setFormData({...formData, yc_url: e.target.value})}
-                      placeholder="https://www.workatastartup.com/companies/..."
+                      placeholder="https://ycombinator.com/companies/..."
                     />
                   </div>
                 </div>
@@ -305,7 +292,7 @@ export default function LinkedInTracker() {
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
                     {editingCompany === company.id ? (
-                      // Edit mode
+                      
                       <div className="space-y-4">
                         <div className="flex items-center gap-2 mb-2">
                           <Building2 className="w-5 h-5 text-gray-500" />
@@ -353,7 +340,7 @@ export default function LinkedInTracker() {
                             <Checkbox
                               checked={company.status_done}
                               onCheckedChange={(checked) => 
-                                updateCompany(company.id!, { status_done: !!checked })
+                                updateCompanyStatus(company.id, { status_done: !!checked })
                               }
                             />
                             <Label className="text-sm">Message sent</Label>
@@ -362,7 +349,7 @@ export default function LinkedInTracker() {
                             <Checkbox
                               checked={company.got_reply}
                               onCheckedChange={(checked) => 
-                                updateCompany(company.id!, { got_reply: !!checked })
+                                updateCompanyStatus(company.id, { got_reply: !!checked })
                               }
                             />
                             <Label className="text-sm">Got reply</Label>
@@ -376,8 +363,8 @@ export default function LinkedInTracker() {
                           <Building2 className="w-5 h-5 text-gray-500" />
                           <h3 className="font-semibold text-lg">{company.company_name}</h3>
                           <div className="flex gap-1">
-                            {company.status_done ? <Badge variant="secondary">Sent</Badge> : ""}
-                            {company.got_reply ? <Badge variant="default">Replied</Badge> : ""}
+                            {company.status_done && <Badge variant="secondary">Sent</Badge>}
+                            {company.got_reply && <Badge variant="default">Replied</Badge>}
                           </div>
                         </div>
                         
@@ -418,7 +405,7 @@ export default function LinkedInTracker() {
                             <Checkbox
                               checked={company.status_done}
                               onCheckedChange={(checked) => 
-                                updateCompany(company.id!, { status_done: !!checked })
+                                updateCompanyStatus(company.id, { status_done: !!checked })
                               }
                             />
                             <Label className="text-sm">Message sent</Label>
@@ -427,7 +414,7 @@ export default function LinkedInTracker() {
                             <Checkbox
                               checked={company.got_reply}
                               onCheckedChange={(checked) => 
-                                updateCompany(company.id!, { got_reply: !!checked })
+                                updateCompanyStatus(company.id, { got_reply: !!checked })
                               }
                             />
                             <Label className="text-sm">Got reply</Label>
@@ -476,7 +463,7 @@ export default function LinkedInTracker() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => deleteCompany(company.id!)}
+                          onClick={() => deleteCompany(company.id)}
                           className="text-red-600 hover:text-red-700"
                         >
                           <Trash2 className="w-4 h-4" />
