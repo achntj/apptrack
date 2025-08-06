@@ -47,7 +47,7 @@ export class CompanyStorage {
   }
 
   updateCompany(id: string, updates: Partial<Company>): Company | null {
-    let companies = this.getCompaniesFromStorage();
+    const companies = this.getCompaniesFromStorage();
     const index = companies.findIndex(c => c.id === id);
 
     if (index === -1) {

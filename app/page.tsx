@@ -481,7 +481,7 @@ export default function LinkedInTracker() {
               <CardContent className="p-8 text-center">
                 <Building2 className="w-12 h-12 text-gray-300 mx-auto mb-4" />
                 <p className="text-gray-500 mb-2">No companies added yet</p>
-                <p className="text-sm text-gray-400">Click "Add Company" to start tracking your outreach!</p>
+                <p className="text-sm text-gray-400">Click &quot;Add Company&quot; to start tracking your outreach!</p>
               </CardContent>
             </Card>
           )}
